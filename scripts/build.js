@@ -32,7 +32,15 @@ export async function buildApp(watch = false) {
       watchFiles: [args.path]
     }));
   }};
-  const options = { absWorkingDir: process.cwd(), tsconfigRaw: {}, entryPoints: ['vertex-entry'], plugins: [files], bundle: true, outfile: 'dist/assets/app.js', format: 'esm', jsx: 'automatic', minify: !watch, sourcemap: watch, define: { 'process.env.NODE_ENV': JSON.stringify(watch ? 'development' : 'production') }, logLevel: 'info' };
+  const signalUrl = process.env.MEETING_SIGNAL_URL || '';
+  if (signalUrl && !/^wss?:\/\//i.test(signalUrl)) {
+    throw new Error('MEETING_SIGNAL_URL must be a ws:// or wss:// URL ending in /signal.');
+  }
+  const options = { absWorkingDir: process.cwd(), tsconfigRaw: {}, entryPoints: ['vertex-entry'], plugins: [files], bundle: true, outfile: 'dist/assets/app.js', format: 'esm', jsx: 'automatic', minify: !watch, sourcemap: watch, define: {
+    'process.env.NODE_ENV': JSON.stringify(watch ? 'development' : 'production'),
+    '__SIGNAL_URL__': JSON.stringify(signalUrl),
+    '__VERCEL_HOSTED__': JSON.stringify(process.env.VERCEL === '1')
+  }, logLevel: 'info' };
   if (watch) { const ctx = await context(options); await ctx.rebuild(); await ctx.watch(); return ctx; }
   await build(options);
 }

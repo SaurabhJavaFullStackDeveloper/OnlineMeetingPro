@@ -121,8 +121,12 @@ export function useMeeting() {
   }, [closePeers, send]);
 
   const join = useCallback((room, name) => {
+    if (__VERCEL_HOSTED__ && !__SIGNAL_URL__) {
+      setError('Meeting server is not configured. Set MEETING_SIGNAL_URL in the Vercel project and redeploy.');
+      return;
+    }
     setError(''); setPhase('connecting');
-    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/signal`);
+    const ws = new WebSocket(__SIGNAL_URL__ || `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/signal`);
     socket.current = ws;
     ws.onopen = () => send({ type: 'join', room, name, ...flags.current });
     ws.onmessage = async event => {

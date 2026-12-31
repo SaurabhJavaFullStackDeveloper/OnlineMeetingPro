@@ -24,6 +24,16 @@ npm start
 
 The Node server serves the built application and WebSocket endpoint on the same origin. The `/health` endpoint reports process availability and the number of active rooms.
 
+## Deploy the frontend on Vercel
+
+The root `vercel.json` sets the output directory to `dist`. Import this repository into Vercel with the Other framework preset and deploy using `npm run build`.
+
+The signaling server needs a persistent Node.js process because room membership and connections live in memory. Deploy `npm start` to a Node web service first. The included `render.yaml` provides a Render web service definition for this purpose. Its health endpoint is `/health`.
+
+In the Vercel project settings, add the build environment variable `MEETING_SIGNAL_URL` with the public WebSocket URL of that service, for example `wss://vertex-meet-signaling.onrender.com/signal`. Redeploy after setting the variable. Use the actual service hostname shown by your hosting provider.
+
+Vercel serves the frontend. The Node service handles room signaling and chat. Local development continues to use the same-origin `/signal` endpoint.
+
 ## Meeting features
 
 - Toggle microphone and camera from the lobby or meeting controls.
