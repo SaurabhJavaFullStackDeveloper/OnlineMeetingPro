@@ -1,0 +1,23 @@
+{
+  "name": "vertex-meet",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.js",
+    "start": "node server/index.js",
+    "dev": "node scripts/dev.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "react": "https://registry.npmjs.org/react/-/react-19.2.6.tgz",
+    "react-dom": "https://registry.npmjs.org/react-dom/-/react-dom-19.2.6.tgz",
+    "ws": "https://registry.npmjs.org/ws/-/ws-8.21.3.tgz",
+    "lucide-react": "https://registry.npmjs.org/lucide-react/-/lucide-react-0.468.0.tgz",
+    "esbuild": "https://registry.npmjs.org/esbuild/-/esbuild-0.27.7.tgz",
+    "scheduler": "https://registry.npmjs.org/scheduler/-/scheduler-0.27.0.tgz"
+  },
+  "optionalDependencies": {
+    "@esbuild/win32-x64": "https://registry.npmjs.org/@esbuild/win32-x64/-/win32-x64-0.27.7.tgz"
+  }
+}

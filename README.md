@@ -1,0 +1,55 @@
+# Vertex Meet
+
+A React and Node.js meeting application with a device lobby, WebRTC audio and video, screen sharing, room chat, participant presence, and browser-local recording.
+
+## Run locally
+
+Use Node.js 20 or newer and npm.
+
+```sh
+npm ci
+npm run dev
+```
+
+Open [http://localhost:3001](http://localhost:3001). Enter a name, optionally enable your devices, and join. Copy the invite link to open the same room in another browser. For local testing, use a second browser profile or private window.
+
+The development command watches the React bundle. Refresh the browser after editing. If port 3001 is busy, development mode tries the next available port through 3011. Open the URL printed in the terminal. To select a port explicitly in PowerShell, run `$env:PORT=3002; npm run dev`. An explicit port is honored without fallback.
+
+## Build and run
+
+```sh
+npm run build
+npm start
+```
+
+The Node server serves the built application and WebSocket endpoint on the same origin. The `/health` endpoint reports process availability and the number of active rooms.
+
+## Meeting features
+
+- Toggle microphone and camera from the lobby or meeting controls.
+- Share a screen or window. Sharing temporarily replaces the outgoing camera video.
+- View participants and their device status in the People tab.
+- Exchange room messages in the Chat tab. Recent messages remain available while the room exists.
+- Record a local composite of currently visible videos and available audio. A recording indicator is shown to participants. Stop recording or leave to download the file. Inform participants before recording.
+
+## Architecture
+
+- `src/main.jsx` contains the responsive lobby and meeting interface.
+- `src/useMeeting.js` manages media devices, WebRTC peer connections, and signaling.
+- `src/recording.js` composites video on a canvas and mixes available audio for MediaRecorder.
+- `server/index.js` handles room membership, chat, presence, and signaling over WebSockets.
+- `scripts/` builds the frontend and runs the development watcher.
+- `test/meeting.test.js` exercises two-client room communication.
+
+Run `npm test` to execute the automated integration test.
+
+## Deployment and limitations
+
+This implementation is a working small-room prototype. It does not provide production authentication or meeting access controls. Room codes identify rooms and should not be treated as credentials. The server stores room state in memory and loses it on restart. The current limit is 12 participants per room.
+
+WebRTC uses a peer-to-peer mesh, so each participant sends media to other participants. Bandwidth and CPU requirements grow with room size. The included STUN endpoint helps establish connections, but some network environments require a TURN relay. There is no relay fallback in this project. Larger deployments need a media server architecture and shared room state.
+
+Camera, microphone, and screen capture require a browser-supported secure context. Localhost is supported for development. Remote access requires an HTTPS deployment. Browser support and recording formats vary. Recording uses the streams present when recording starts, and is saved on the recording participant's device.
+
+Automated tests cover signaling and chat. Real-device media, recording, and cross-network connectivity still require testing in the intended deployment environment.
+"# OnlineMeetingPro" 
