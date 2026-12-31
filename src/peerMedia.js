@@ -1,6 +1,6 @@
 // The original offerer also handles ICE restarts. Device changes replace tracks.
 export function createMediaPeer({
-  initiator, getTrack, sendSignal, onStream, onError, onStatus = () => {}, iceServers,
+  initiator, getTrack, sendSignal, onStream, onError, onStatus = () => {}, onFallback = () => false, iceServers,
   recoveryDelayMs = 12000,
   PeerConnection = RTCPeerConnection, Stream = MediaStream
 }) {
@@ -41,6 +41,7 @@ export function createMediaPeer({
         recoveryTimer = setTimeout(() => {
           recoveryTimer = null;
           if (!closed && pc.connectionState !== 'connected') {
+            if (onFallback()) return;
             onStatus('Connection failed');
             onError('Media could not connect after retries. This network may require a TURN relay.');
           }

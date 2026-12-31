@@ -54,6 +54,28 @@ function RemoteAudio({ stream }) {
   }
   return <><audio ref={ref} autoPlay/>{blocked && <button className="enable-audio" onClick={enableAudio}>Enable audio</button>}</>;
 }
+function RelayPlayback({ url, visible }) {
+  const ref = useRef(null);
+  const [blocked, setBlocked] = useState(false);
+  useEffect(() => {
+    const video = ref.current;
+    if (!video) return;
+    let active = true;
+    video.play().then(() => { if (active) setBlocked(false); })
+      .catch(() => { if (active) setBlocked(true); });
+    const catchUp = () => {
+      if (video.buffered.length && video.buffered.end(video.buffered.length - 1) - video.currentTime > 3) {
+        video.currentTime = Math.max(0, video.buffered.end(video.buffered.length - 1) - 0.6);
+      }
+    };
+    video.addEventListener('timeupdate', catchUp);
+    return () => { active = false; video.removeEventListener('timeupdate', catchUp); };
+  }, [url]);
+  return <>
+    <video ref={ref} src={url} autoPlay playsInline className={visible ? '' : 'relay-audio-only'}/>
+    {blocked && <button className="enable-audio" onClick={() => ref.current?.play().then(() => setBlocked(false)).catch(() => setBlocked(true))}>Enable audio</button>}
+  </>;
+}
 const newCode = () => 'vertex-' + Math.random().toString(36).slice(2, 8);
 const initials = name => name.trim().split(/\s+/).slice(0, 2).map(s => s[0]?.toUpperCase()).join('') || 'G';
 function App() {
@@ -177,9 +199,11 @@ function App() {
             {[{ id: m.selfId, name: me, mic: m.mic, camera: m.camera, sharing: !!m.screen, recording, host: m.isHost }, ...m.participants].map((p,i) => {
               const local = i === 0;
               const stream = local ? m.screen || m.stream : m.remoteStreams[p.id];
+              const relay = !local && m.relayStreams[p.id];
               return <div className={'participant-tile ' + (p.sharing ? 'screen-tile' : '')} key={p.id}>
-                {(p.camera || p.sharing) && stream ? <VideoView stream={stream} muted/> : <div className="avatar">{initials(p.name)}</div>}
-                {!local && stream && <RemoteAudio stream={stream}/>}
+                {relay ? <><RelayPlayback url={relay} visible={p.camera || p.sharing}/>{!(p.camera || p.sharing) && <div className="avatar">{initials(p.name)}</div>}</>
+                  : (p.camera || p.sharing) && stream ? <VideoView stream={stream} muted/> : <div className="avatar">{initials(p.name)}</div>}
+                {!local && stream && !relay && m.mediaStatus[p.id] !== 'Server relay' && <RemoteAudio stream={stream}/>}
                 {!local && m.mediaStatus[p.id] && m.mediaStatus[p.id] !== 'Connected' && <span className="connection-badge">{m.mediaStatus[p.id]}</span>}
                 <div className="tile-label">{p.name}{local ? ' (you)' : ''} {p.host && <span className="host-tag">Host</span>} {p.mic ? <Mic size={14}/> : <MicOff size={14}/>}</div>
                 {p.recording && <span className="rec-badge"><Circle size={10} fill="currentColor"/> REC</span>}
@@ -190,6 +214,7 @@ function App() {
             <button className={'control ' + (m.mic ? 'active' : '')} aria-pressed={m.mic} onClick={() => m.toggle('mic')}>{m.mic ? <Mic size={19}/> : <MicOff size={19}/>}<span>Mic {m.mic ? 'on' : 'off'}</span></button>
             <button className={'control ' + (m.camera ? 'active' : '')} aria-pressed={m.camera} onClick={() => m.toggle('camera')}>{m.camera ? <Video size={19}/> : <VideoOff size={19}/>}<span>Camera {m.camera ? 'on' : 'off'}</span></button>
             <button className={'control ' + (m.screen ? 'active' : '')} onClick={m.share}><MonitorUp size={19}/><span>{m.screen ? 'Stop sharing' : 'Share screen'}</span></button>
+            {m.participants.some(p => m.mediaStatus[p.id] !== 'Server relay') && <button className="control" onClick={m.useRelay}><Radio size={19}/><span>Use server relay</span></button>}
             <button className={'control ' + (recording ? 'active' : '')} onClick={record}>{recording ? <Square size={18}/> : <Circle size={18}/>}<span>{recording ? 'Stop' : 'Record'}</span></button>
             <button className="leave" onClick={leave}><LogOut size={18}/> Leave</button>
           </div>

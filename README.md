@@ -59,6 +59,10 @@ For participants on different networks, a TURN relay may be needed. The build ac
 
 The client retries interrupted media connections with ICE restarts. If the connection still fails, verify that all participants see each other in **People**, and that the deployment uses a shared signaling server. Vercel's in-memory function instances can split a room. The persistent Node service described above keeps room membership in one process. A TURN relay is still needed for networks that cannot establish a direct media path.
 
+When direct media retries fail, supported browsers can also send compressed audio and video through the meeting's WebSocket connection. The tile shows **Server relay** while this fallback is active. This uses additional server bandwidth and has higher latency. It requires compatible MediaRecorder and MediaSource formats on both devices. A persistent shared signaling service is still required for participants to exchange relayed media.
+
+Select **Use server relay** during a meeting to switch immediately, without waiting for direct connection retries.
+
 ## Architecture
 
 - `src/main.jsx` contains the responsive lobby and meeting interface.

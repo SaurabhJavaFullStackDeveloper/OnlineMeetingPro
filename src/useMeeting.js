@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createMediaPeer } from './peerMedia';
+import { createRelayReceiver, createRelaySender, relaySupported } from './relayMedia';
 
 const iceServers = __ICE_SERVERS__;
 const stopStream = stream => stream?.getTracks().forEach(track => track.stop());
@@ -15,6 +16,7 @@ export function useMeeting() {
   const [participants, setParticipants] = useState([]);
   const [remoteStreams, setRemoteStreams] = useState({});
   const [mediaStatus, setMediaStatus] = useState({});
+  const [relayStreams, setRelayStreams] = useState({});
   const [messages, setMessages] = useState([]);
   const [error, setError] = useState('');
   const socket = useRef(null);
@@ -25,6 +27,9 @@ export function useMeeting() {
   const flags = useRef({ mic: false, camera: false });
   const reconnectTimer = useRef(null);
   const joinAgain = useRef(null);
+  const relaySender = useRef(null);
+  const relayTargets = useRef(new Set());
+  const relayReceivers = useRef(new Map());
   const send = useCallback(data => {
     if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify(data));
   }, []);
@@ -35,7 +40,39 @@ export function useMeeting() {
   const updateMedia = useCallback(async () => {
     try { await Promise.all([...peers.current.values()].map(peer => peer.syncTracks())); }
     catch (error) { setError('Could not update meeting media: ' + error.message); }
+    relaySender.current?.refresh();
   }, []);
+  const activateRelay = useCallback((remoteId, notify = true) => {
+    if (!relaySupported()) return false;
+    if (relayTargets.current.has(remoteId)) return true;
+    relayTargets.current.add(remoteId);
+    peers.current.get(remoteId)?.close();
+    setMediaStatus(prev => ({ ...prev, [remoteId]: 'Server relay' }));
+    if (notify) send({ type: 'signal', to: remoteId, data: { relayRequest: true } });
+    if (!relaySender.current) {
+      relaySender.current = createRelaySender({
+        getTracks: () => [getTrack('audio'), getTrack('video')],
+        send: (to, data) => send({ type: 'signal', to, data }),
+        onError: setError
+      });
+    }
+    relaySender.current.add(remoteId);
+    return true;
+  }, [getTrack, send]);
+  const closeRelay = useCallback(remoteId => {
+    relayTargets.current.delete(remoteId);
+    relaySender.current?.remove(remoteId);
+    relayReceivers.current.get(remoteId)?.close();
+    relayReceivers.current.delete(remoteId);
+    setRelayStreams(prev => { const next = { ...prev }; delete next[remoteId]; return next; });
+  }, []);
+  const useRelay = useCallback(() => {
+    if (!relaySupported()) {
+      setError('Server relay is unavailable in this browser. Try a current desktop browser.');
+      return;
+    }
+    for (const remoteId of peers.current.keys()) activateRelay(remoteId);
+  }, [activateRelay]);
   const toggle = useCallback(async kind => {
     setError('');
     const enabled = !flags.current[kind];
@@ -88,16 +125,21 @@ export function useMeeting() {
       sendSignal: data => send({ type: 'signal', to: remoteId, data }),
       onStream: stream => setRemoteStreams(prev => ({ ...prev, [remoteId]: stream })),
       onStatus: status => setMediaStatus(prev => ({ ...prev, [remoteId]: status })),
+      onFallback: () => activateRelay(remoteId),
       onError: setError
     });
     peers.current.set(remoteId, entry);
     if (initiator) void entry.start();
     return entry;
-  }, [send, getTrack]);
+  }, [send, getTrack, activateRelay]);
 
   const closePeers = useCallback(() => {
     for (const peer of peers.current.values()) peer.close();
     peers.current.clear();
+    relaySender.current?.close(); relaySender.current = null;
+    relayTargets.current.clear();
+    for (const receiver of relayReceivers.current.values()) receiver.close();
+    relayReceivers.current.clear(); setRelayStreams({});
     setRemoteStreams({});
     setMediaStatus({});
   }, []);
@@ -134,13 +176,37 @@ export function useMeeting() {
         setParticipants(prev => prev.map(p => p.id === msg.participant.id ? msg.participant : p));
       } else if (msg.type === 'left') {
         peers.current.get(msg.id)?.close(); peers.current.delete(msg.id);
+        closeRelay(msg.id);
         setParticipants(prev => prev.filter(p => p.id !== msg.id));
         setRemoteStreams(prev => { const next = { ...prev }; delete next[msg.id]; return next; });
         setMediaStatus(prev => { const next = { ...prev }; delete next[msg.id]; return next; });
       } else if (msg.type === 'chat') setMessages(prev => [...prev, msg.message]);
       else if (msg.type === 'signal') {
+        const data = msg.data;
+        if (data.relayRequest) { activateRelay(msg.from, false); return; }
+        if (data.relayStart || data.relayStop || data.relayChunk) {
+          if (!activateRelay(msg.from)) {
+            setError('This browser does not support the media relay. Try a current desktop browser.');
+            return;
+          }
+          if (data.relayStart || data.relayStop) {
+            relayReceivers.current.get(msg.from)?.close();
+            relayReceivers.current.delete(msg.from);
+            setRelayStreams(prev => { const next = { ...prev }; delete next[msg.from]; return next; });
+          }
+          if (data.relayStart) {
+            try {
+              const receiver = createRelayReceiver(data.relayStart, setError);
+              relayReceivers.current.set(msg.from, receiver);
+              setRelayStreams(prev => ({ ...prev, [msg.from]: receiver.url }));
+            } catch (error) { setError(error.message); }
+          }
+          if (data.relayChunk) relayReceivers.current.get(msg.from)?.append(data.relayChunk);
+          return;
+        }
+        if (relayTargets.current.has(msg.from)) return;
         const entry = createPeer(msg.from);
-        await entry.receive(msg.data);
+        await entry.receive(data);
       } else if (msg.type === 'error') { setError(msg.message); leave(); }
     };
     ws.onclose = () => {
@@ -154,14 +220,16 @@ export function useMeeting() {
       } else setError('Could not connect to the meeting server. Please try again.');
     };
     ws.onerror = () => {};
-  }, [send, createPeer, leave, closePeers]);
+  }, [send, createPeer, leave, closePeers, closeRelay, activateRelay]);
   joinAgain.current = join;
 
   useEffect(() => () => {
     clearTimeout(reconnectTimer.current);
     socket.current?.close(); stopStream(media.current); stopStream(display.current);
+    relaySender.current?.close();
+    for (const receiver of relayReceivers.current.values()) receiver.close();
     for (const peer of peers.current.values()) peer.close();
   }, []);
-  return { stream, screen, mic, camera, phase, selfId, isHost, participants, remoteStreams, mediaStatus, messages, error, setError,
-    toggle, share, join, leave, send };
+  return { stream, screen, mic, camera, phase, selfId, isHost, participants, remoteStreams, relayStreams, mediaStatus, messages, error, setError,
+    toggle, share, useRelay, join, leave, send };
 }
