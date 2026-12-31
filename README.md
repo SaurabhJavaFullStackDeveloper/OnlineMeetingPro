@@ -57,6 +57,8 @@ The host and each student turn on their microphone and camera using the meeting 
 
 For participants on different networks, a TURN relay may be needed. The build accepts an optional `MEETING_ICE_SERVERS` JSON array of WebRTC ICE server entries, including the relay URL and its issued credentials. These values are included in the browser bundle. Redeploy after changing them.
 
+The client retries interrupted media connections with ICE restarts. If the connection still fails, verify that all participants see each other in **People**, and that the deployment uses a shared signaling server. Vercel's in-memory function instances can split a room. The persistent Node service described above keeps room membership in one process. A TURN relay is still needed for networks that cannot establish a direct media path.
+
 ## Architecture
 
 - `src/main.jsx` contains the responsive lobby and meeting interface.
@@ -72,7 +74,7 @@ Run `npm test` to execute the automated integration test.
 
 This implementation is a working small-room prototype. It does not provide production authentication or meeting access controls. Room codes identify rooms and should not be treated as credentials. The server stores room state in memory and loses it on restart. The current limit is 12 participants per room.
 
-WebRTC uses a peer-to-peer mesh, so each participant sends media to other participants. Bandwidth and CPU requirements grow with room size. The included STUN endpoint helps establish connections, but some network environments require a TURN relay. There is no relay fallback in this project. Larger deployments need a media server architecture and shared room state.
+WebRTC uses a peer-to-peer mesh, so each participant sends media to other participants. Bandwidth and CPU requirements grow with room size. The default configuration includes STUN only. Set `MEETING_ICE_SERVERS` to include a TURN relay when needed. Larger deployments need a media server architecture and shared room state.
 
 Camera, microphone, and screen capture require a browser-supported secure context. Localhost is supported for development. Remote access requires an HTTPS deployment. Browser support and recording formats vary. Recording uses the streams present when recording starts, and is saved on the recording participant's device.
 

@@ -6,7 +6,7 @@ class MockStream {
   constructor(tracks) { this.tracks = tracks; }
 }
 class MockConnection {
-  constructor() { this.transceivers = []; }
+  constructor() { this.transceivers = []; this.signalingState = 'stable'; this.connectionState = 'new'; }
   addTransceiver(kind, options) {
     const sender = { track: null, async replaceTrack(track) { this.track = track; } };
     const transceiver = { receiver: { track: { kind } }, sender, direction: options.direction };
@@ -14,11 +14,15 @@ class MockConnection {
     return transceiver;
   }
   getTransceivers() { return this.transceivers; }
-  async createOffer() { return { type: 'offer' }; }
+  async createOffer(options) { this.lastOfferOptions = options; return { type: 'offer' }; }
   async createAnswer() { return { type: 'answer' }; }
-  async setLocalDescription(description) { this.localDescription = description; }
+  async setLocalDescription(description) {
+    this.localDescription = description;
+    this.signalingState = description.type === 'offer' ? 'have-local-offer' : 'stable';
+  }
   async setRemoteDescription(description) {
     this.remoteDescription = description;
+    this.signalingState = description.type === 'offer' ? 'have-remote-offer' : 'stable';
     if (description.type === 'offer' && !this.transceivers.length) {
       this.addTransceiver('audio', { direction: 'recvonly' });
       this.addTransceiver('video', { direction: 'recvonly' });
@@ -55,4 +59,25 @@ test('negotiates both channels and replaces late microphone, camera and screen t
   assert.equal(receiver.pc.candidates.length, 1);
   assert.deepEqual(errors, []);
   initiator.close(); receiver.close();
+});
+
+test('failed connection requests an ICE restart', { timeout: 2000 }, async () => {
+  let restarted;
+  const restart = new Promise(resolve => { restarted = resolve; });
+  let offers = 0;
+  const peer = createMediaPeer({
+    initiator: true, getTrack: () => null, onStream: () => {}, onError: () => {},
+    sendSignal: signal => { if (signal.description?.type === 'offer' && ++offers === 2) restarted(); },
+    iceServers: [], PeerConnection: MockConnection, Stream: MockStream, recoveryDelayMs: 50
+  });
+  try {
+    await peer.start();
+    await peer.receive({ description: { type: 'answer' } });
+    peer.pc.connectionState = 'connected';
+    peer.pc.onconnectionstatechange();
+    peer.pc.connectionState = 'failed';
+    peer.pc.onconnectionstatechange();
+    await restart;
+    assert.equal(peer.pc.lastOfferOptions.iceRestart, true);
+  } finally { peer.close(); }
 });

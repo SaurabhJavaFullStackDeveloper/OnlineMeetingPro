@@ -180,6 +180,7 @@ function App() {
               return <div className={'participant-tile ' + (p.sharing ? 'screen-tile' : '')} key={p.id}>
                 {(p.camera || p.sharing) && stream ? <VideoView stream={stream} muted/> : <div className="avatar">{initials(p.name)}</div>}
                 {!local && stream && <RemoteAudio stream={stream}/>}
+                {!local && m.mediaStatus[p.id] && m.mediaStatus[p.id] !== 'Connected' && <span className="connection-badge">{m.mediaStatus[p.id]}</span>}
                 <div className="tile-label">{p.name}{local ? ' (you)' : ''} {p.host && <span className="host-tag">Host</span>} {p.mic ? <Mic size={14}/> : <MicOff size={14}/>}</div>
                 {p.recording && <span className="rec-badge"><Circle size={10} fill="currentColor"/> REC</span>}
               </div>;

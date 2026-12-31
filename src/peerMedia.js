@@ -1,7 +1,7 @@
-// Each pair negotiates audio and video once. Device and screen changes then
-// replace tracks on the existing senders without creating competing offers.
+// The original offerer also handles ICE restarts. Device changes replace tracks.
 export function createMediaPeer({
-  initiator, getTrack, sendSignal, onStream, onError, iceServers,
+  initiator, getTrack, sendSignal, onStream, onError, onStatus = () => {}, iceServers,
+  recoveryDelayMs = 12000,
   PeerConnection = RTCPeerConnection, Stream = MediaStream
 }) {
   const pc = new PeerConnection({ iceServers });
@@ -9,6 +9,45 @@ export function createMediaPeer({
   const pendingCandidates = [];
   let queue = Promise.resolve();
   let closed = false;
+  let recoveryTimer;
+  let attempts = 0;
+  let recovering = false;
+  let offering = false;
+  function scheduleRecovery(delay = recoveryDelayMs) {
+    if (closed || recoveryTimer || attempts >= 3) return;
+    recoveryTimer = setTimeout(async () => {
+      recoveryTimer = null;
+      if (closed || pc.connectionState === 'connected') return;
+      attempts++;
+      recovering = true;
+      onStatus('Reconnecting');
+      try {
+        if (initiator) {
+          if (!offering && pc.signalingState === 'stable') {
+            offering = true;
+            const offer = await pc.createOffer({ iceRestart: true });
+            await pc.setLocalDescription(offer);
+            if (!closed) sendSignal({ description: pc.localDescription });
+          } else if (pc.signalingState === 'have-local-offer' && pc.localDescription) {
+            sendSignal({ description: pc.localDescription });
+          }
+        } else sendSignal({ restart: true });
+      } catch {
+        // A later attempt can recover a transient negotiation failure.
+      } finally { offering = false; }
+      if (closed || pc.connectionState === 'connected') return;
+      if (attempts < 3) scheduleRecovery();
+      else {
+        recoveryTimer = setTimeout(() => {
+          recoveryTimer = null;
+          if (!closed && pc.connectionState !== 'connected') {
+            onStatus('Connection failed');
+            onError('Media could not connect after retries. This network may require a TURN relay.');
+          }
+        }, recoveryDelayMs);
+      }
+    }, delay);
+  }
   const kindOf = transceiver => transceiver.receiver.track.kind;
   async function syncTracks() {
     if (closed) return;
@@ -27,8 +66,17 @@ export function createMediaPeer({
     onStream(new Stream([...remoteTracks.values()]));
   };
   pc.onconnectionstatechange = () => {
-    if (!closed && pc.connectionState === 'failed') {
-      onError('A media connection failed. Check your connection or rejoin the meeting.');
+    if (closed) return;
+    if (pc.connectionState === 'connected') {
+      clearTimeout(recoveryTimer); recoveryTimer = null;
+      attempts = 0; recovering = false; onStatus('Connected');
+    } else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+      onStatus('Reconnecting');
+      clearTimeout(recoveryTimer); recoveryTimer = null;
+      scheduleRecovery(pc.connectionState === 'failed' ? 0 : Math.min(3000, recoveryDelayMs));
+    } else if (pc.connectionState === 'connecting' || pc.connectionState === 'new') {
+      onStatus(recovering ? 'Reconnecting' : 'Connecting');
+      scheduleRecovery();
     }
   };
   async function start() {
@@ -40,13 +88,20 @@ export function createMediaPeer({
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       if (!closed) sendSignal({ description: pc.localDescription });
+      scheduleRecovery();
     } catch (error) {
       if (!closed) onError('Could not start media: ' + error.message);
     }
   }
-  async function applySignal({ description, candidate }) {
+  async function applySignal({ description, candidate, restart }) {
     if (closed) return;
+    if (restart && initiator) {
+      clearTimeout(recoveryTimer); recoveryTimer = null;
+      scheduleRecovery(0);
+      return;
+    }
     if (description) {
+      if (description.type === 'answer' && pc.signalingState === 'stable') return;
       await pc.setRemoteDescription(description);
       if (description.type === 'offer') {
         for (const transceiver of pc.getTransceivers()) transceiver.direction = 'sendrecv';
@@ -54,11 +109,14 @@ export function createMediaPeer({
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         sendSignal({ description: pc.localDescription });
+        scheduleRecovery();
       }
-      for (const item of pendingCandidates.splice(0)) await pc.addIceCandidate(item);
+      for (const item of pendingCandidates.splice(0)) await pc.addIceCandidate(item).catch(() => {});
     } else if (candidate) {
-      if (pc.remoteDescription) await pc.addIceCandidate(candidate);
-      else pendingCandidates.push(candidate);
+      if (pc.remoteDescription) {
+        try { await pc.addIceCandidate(candidate); }
+        catch { pendingCandidates.push(candidate); }
+      } else pendingCandidates.push(candidate);
     }
   }
   function receive(signal) {
@@ -67,6 +125,6 @@ export function createMediaPeer({
     });
     return queue;
   }
-  function close() { closed = true; pc.close(); }
+  function close() { closed = true; clearTimeout(recoveryTimer); pc.close(); }
   return { pc, start, receive, syncTracks, close };
 }

@@ -14,6 +14,7 @@ export function useMeeting() {
   const [isHost, setIsHost] = useState(false);
   const [participants, setParticipants] = useState([]);
   const [remoteStreams, setRemoteStreams] = useState({});
+  const [mediaStatus, setMediaStatus] = useState({});
   const [messages, setMessages] = useState([]);
   const [error, setError] = useState('');
   const socket = useRef(null);
@@ -86,6 +87,7 @@ export function useMeeting() {
       initiator, getTrack, iceServers,
       sendSignal: data => send({ type: 'signal', to: remoteId, data }),
       onStream: stream => setRemoteStreams(prev => ({ ...prev, [remoteId]: stream })),
+      onStatus: status => setMediaStatus(prev => ({ ...prev, [remoteId]: status })),
       onError: setError
     });
     peers.current.set(remoteId, entry);
@@ -97,6 +99,7 @@ export function useMeeting() {
     for (const peer of peers.current.values()) peer.close();
     peers.current.clear();
     setRemoteStreams({});
+    setMediaStatus({});
   }, []);
   const leave = useCallback(() => {
     clearTimeout(reconnectTimer.current);
@@ -133,6 +136,7 @@ export function useMeeting() {
         peers.current.get(msg.id)?.close(); peers.current.delete(msg.id);
         setParticipants(prev => prev.filter(p => p.id !== msg.id));
         setRemoteStreams(prev => { const next = { ...prev }; delete next[msg.id]; return next; });
+        setMediaStatus(prev => { const next = { ...prev }; delete next[msg.id]; return next; });
       } else if (msg.type === 'chat') setMessages(prev => [...prev, msg.message]);
       else if (msg.type === 'signal') {
         const entry = createPeer(msg.from);
@@ -158,6 +162,6 @@ export function useMeeting() {
     socket.current?.close(); stopStream(media.current); stopStream(display.current);
     for (const peer of peers.current.values()) peer.close();
   }, []);
-  return { stream, screen, mic, camera, phase, selfId, isHost, participants, remoteStreams, messages, error, setError,
+  return { stream, screen, mic, camera, phase, selfId, isHost, participants, remoteStreams, mediaStatus, messages, error, setError,
     toggle, share, join, leave, send };
 }
