@@ -14,7 +14,7 @@ export function attachSignaling(server, socketPath = '/signal') {
   const broadcast = (room, data, except) => {
     for (const member of room.members.values()) if (member.socket !== except) send(member.socket, data);
   };
-  const describe = m => ({ id: m.id, name: m.name, mic: m.mic, camera: m.camera, sharing: m.sharing, recording: !!m.recording });
+  const describe = m => ({ id: m.id, name: m.name, mic: m.mic, camera: m.camera, sharing: m.sharing, recording: !!m.recording, host: !!m.host });
   function leave(socket) {
     const m = socket.member;
     if (!m) return;
@@ -22,6 +22,11 @@ export function attachSignaling(server, socketPath = '/signal') {
     if (room) {
       room.members.delete(m.id);
       broadcast(room, { type: 'left', id: m.id });
+      if (m.host && room.members.size) {
+        const nextHost = room.members.values().next().value;
+        nextHost.host = true;
+        broadcast(room, { type: 'state', participant: describe(nextHost) });
+      }
       if (!room.members.size) rooms.delete(m.room);
     }
     socket.member = null;
@@ -40,9 +45,9 @@ export function attachSignaling(server, socketPath = '/signal') {
         let room = rooms.get(code);
         if (!room) { room = { members: new Map(), messages: [] }; rooms.set(code, room); }
         if (room.members.size >= 12) return send(socket, { type: 'error', message: 'This meeting has reached its 12 participant limit.' });
-        const m = { id: randomUUID(), room: code, socket, name, mic: !!msg.mic, camera: !!msg.camera, sharing: false };
+        const m = { id: randomUUID(), room: code, socket, name, mic: !!msg.mic, camera: !!msg.camera, sharing: false, host: room.members.size === 0 };
         socket.member = m;
-        send(socket, { type: 'joined', id: m.id, participants: [...room.members.values()].map(describe), messages: room.messages });
+        send(socket, { type: 'joined', id: m.id, host: m.host, participants: [...room.members.values()].map(describe), messages: room.messages });
         room.members.set(m.id, m);
         broadcast(room, { type: 'peer', participant: describe(m) }, socket);
         return;

@@ -36,6 +36,15 @@ One option is to deploy `npm start` to a persistent Node web service. The includ
 
 ## Meeting features
 
+### Host and invite students
+
+1. Select **Host** in Meeting studio, enter your name, and choose **Start meeting**.
+2. In **Invite students**, select **Copy link** and share it with each student.
+3. Students open the link, enter their names, and select **Join meeting**. They can also select **Join** and enter the meeting code.
+4. Open **People** to see everyone who has joined.
+
+The room supports up to 12 participants including the host. The first participant is labeled Host. If they leave, the next participant becomes Host. This label identifies the meeting organizer and grants no moderation permissions.
+
 - Toggle microphone and camera from the lobby or meeting controls.
 - Share a screen or window. Sharing temporarily replaces the outgoing camera video.
 - View participants and their device status in the People tab.

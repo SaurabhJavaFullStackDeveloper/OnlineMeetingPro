@@ -10,6 +10,7 @@ export function useMeeting() {
   const [camera, setCamera] = useState(false);
   const [phase, setPhase] = useState('lobby');
   const [selfId, setSelfId] = useState('');
+  const [isHost, setIsHost] = useState(false);
   const [participants, setParticipants] = useState([]);
   const [remoteStreams, setRemoteStreams] = useState({});
   const [messages, setMessages] = useState([]);
@@ -120,7 +121,7 @@ export function useMeeting() {
     ws?.close();
     closePeers();
     if (display.current) { stopStream(display.current); display.current = null; setScreen(null); }
-    setParticipants([]); setMessages([]); setPhase('lobby'); setSelfId(''); id.current = '';
+    setParticipants([]); setMessages([]); setPhase('lobby'); setSelfId(''); setIsHost(false); id.current = '';
   }, [closePeers, send]);
 
   const join = useCallback((room, name) => {
@@ -135,12 +136,13 @@ export function useMeeting() {
       try { msg = JSON.parse(event.data); } catch { return; }
       if (msg.type === 'joined') {
         joined = true;
-        id.current = msg.id; setSelfId(msg.id); setParticipants(msg.participants); setMessages(msg.messages); setPhase('meeting');
+        id.current = msg.id; setSelfId(msg.id); setIsHost(!!msg.host); setParticipants(msg.participants); setMessages(msg.messages); setPhase('meeting');
         for (const p of msg.participants) createPeer(p.id);
       } else if (msg.type === 'peer') {
         setParticipants(prev => [...prev.filter(p => p.id !== msg.participant.id), msg.participant]);
         createPeer(msg.participant.id);
       } else if (msg.type === 'state') {
+        if (msg.participant.id === id.current) setIsHost(!!msg.participant.host);
         setParticipants(prev => prev.map(p => p.id === msg.participant.id ? msg.participant : p));
       } else if (msg.type === 'left') {
         peers.current.get(msg.id)?.pc.close(); peers.current.delete(msg.id);
@@ -172,7 +174,7 @@ export function useMeeting() {
     ws.onclose = () => {
       if (socket.current !== ws) return;
       socket.current = null; closePeers(); setPhase('lobby'); setParticipants([]);
-      id.current = ''; setSelfId('');
+      id.current = ''; setSelfId(''); setIsHost(false);
       if (joined) {
         setPhase('connecting');
         setError('Meeting connection lost. Reconnecting…');
@@ -188,6 +190,6 @@ export function useMeeting() {
     socket.current?.close(); stopStream(media.current); stopStream(display.current);
     for (const { pc } of peers.current.values()) pc.close();
   }, []);
-  return { stream, screen, mic, camera, phase, selfId, participants, remoteStreams, messages, error, setError,
+  return { stream, screen, mic, camera, phase, selfId, isHost, participants, remoteStreams, messages, error, setError,
     toggle, share, join, leave, send };
 }

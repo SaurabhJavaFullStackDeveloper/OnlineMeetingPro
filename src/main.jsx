@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Video, VideoOff, Mic, MicOff, ArrowRight, Copy, Check, CircleHelp, Users, MessageSquare, MonitorUp, Settings2, Radio, LogOut, Send, Square, Circle, X, Sparkles, Headphones, LayoutGrid } from 'lucide-react';
+import { Video, VideoOff, Mic, MicOff, ArrowRight, Copy, Check, CircleHelp, Users, MessageSquare, MonitorUp, Settings2, Radio, LogOut, Send, Square, Circle, X, Sparkles, Headphones, LayoutGrid, UserRoundPlus, RefreshCw } from 'lucide-react';
 import { useMeeting } from './useMeeting';
 import { startRecording } from './recording';
 import './style.css';
@@ -52,6 +52,7 @@ function App() {
   const m = useMeeting();
   const [name, setName] = useState(() => localStorage.getItem('vertex-name') || '');
   const [code, setCode] = useState(() => new URLSearchParams(location.search).get('room') || newCode());
+  const [mode, setMode] = useState(() => new URLSearchParams(location.search).has('room') ? 'join' : 'host');
   const [copied, setCopied] = useState(false);
   const [help, setHelp] = useState(false);
   const [panel, setPanel] = useState('chat');
@@ -61,6 +62,11 @@ function App() {
   const messageEnd = useRef(null);
   const meeting = m.phase === 'meeting';
   const me = name.trim() || 'Guest';
+  function changeMode(next) {
+    if (next === mode) return;
+    setMode(next); setCode(next === 'host' ? newCode() : '');
+    setCopied(false); m.setError('');
+  }
   const invite = async () => {
     const url = new URL(location.href); url.search = ''; url.searchParams.set('room', code.trim().toLowerCase());
     try { await navigator.clipboard.writeText(url.toString()); setCopied(true); setTimeout(() => setCopied(false), 2200); }
@@ -82,6 +88,7 @@ function App() {
   function leave() {
     if (stopRecorder.current) { stopRecorder.current(); stopRecorder.current = null; setRecording(false); }
     m.leave();
+    if (mode === 'host') setCode(newCode());
   }
   function join(e) {
     e.preventDefault();
@@ -127,17 +134,23 @@ function App() {
           </div>
         </section>
         <section className="join-panel">
-          <div className="panel-icon"><Radio size={21}/></div>
-          <h2>Join a meeting</h2>
-          <p>Enter your details to join the room.</p>
+          <div className="mode-tabs" aria-label="Meeting mode">
+            <button type="button" className={mode === 'host' ? 'selected' : ''} onClick={() => changeMode('host')}><UserRoundPlus size={16}/> Host</button>
+            <button type="button" className={mode === 'join' ? 'selected' : ''} onClick={() => changeMode('join')}><Users size={16}/> Join</button>
+          </div>
+          <div className="panel-icon">{mode === 'host' ? <Radio size={21}/> : <Users size={21}/>}</div>
+          <h2>{mode === 'host' ? 'Host a meeting' : 'Join a meeting'}</h2>
+          <p>{mode === 'host' ? 'Start a room and invite your students.' : 'Enter the code shared by your host.'}</p>
           <form onSubmit={join}>
             <label htmlFor="name">Your name</label>
             <input id="name" value={name} onChange={e => setName(e.target.value)} placeholder="Enter your name" maxLength={60} required/>
             <label htmlFor="code">Meeting code</label>
-            <div className="code-field"><input id="code" value={code} onChange={e => setCode(e.target.value)} maxLength={48} required/><button type="button" onClick={invite} aria-label="Copy meeting link" title="Copy meeting link">{copied ? <Check size={17}/> : <Copy size={17}/>}</button></div>
-            <button className="join-btn" disabled={m.phase === 'connecting'}>{m.phase === 'connecting' ? 'Connecting…' : 'Join meeting'} <ArrowRight size={19}/></button>
+            <div className="code-field"><input id="code" value={code} onChange={e => setCode(e.target.value)} readOnly={mode === 'host'} placeholder="Enter meeting code" maxLength={48} required/>
+              {mode === 'host' && <button type="button" onClick={() => setCode(newCode())} aria-label="Generate new meeting code" title="Generate new code"><RefreshCw size={17}/></button>}
+            </div>
+            <button className="join-btn" disabled={m.phase === 'connecting'}>{m.phase === 'connecting' ? 'Connecting…' : mode === 'host' ? 'Start meeting' : 'Join meeting'} <ArrowRight size={19}/></button>
           </form>
-          <div className="join-note"><span className="tiny-dot"/> Share the meeting link to invite others</div>
+          <div className="join-note"><span className="tiny-dot"/> {mode === 'host' ? 'Invite students after starting the room' : 'Use the link or code from your host'}</div>
         </section>
       </div>
       <section className="ready-section">
@@ -153,13 +166,13 @@ function App() {
       <div className="meeting-layout">
         <div className="meeting-main">
           <div className="meeting-grid">
-            {[{ id: m.selfId, name: me, mic: m.mic, camera: m.camera, sharing: !!m.screen, recording }, ...m.participants].map((p,i) => {
+            {[{ id: m.selfId, name: me, mic: m.mic, camera: m.camera, sharing: !!m.screen, recording, host: m.isHost }, ...m.participants].map((p,i) => {
               const local = i === 0;
               const stream = local ? m.screen || m.stream : m.remoteStreams[p.id];
               return <div className="participant-tile" key={p.id}>
                 {(p.camera || p.sharing) && stream ? <VideoView stream={stream} muted/> : <div className="avatar">{initials(p.name)}</div>}
                 {!local && stream && <RemoteAudio stream={stream}/>}
-                <div className="tile-label">{p.name}{local ? ' (you)' : ''} {p.mic ? <Mic size={14}/> : <MicOff size={14}/>}</div>
+                <div className="tile-label">{p.name}{local ? ' (you)' : ''} {p.host && <span className="host-tag">Host</span>} {p.mic ? <Mic size={14}/> : <MicOff size={14}/>}</div>
                 {p.recording && <span className="rec-badge"><Circle size={10} fill="currentColor"/> REC</span>}
               </div>;
             })}
@@ -173,10 +186,15 @@ function App() {
           </div>
         </div>
         <aside className="room-panel">
+          {m.isHost && <div className="invite-box">
+            <div className="invite-title"><UserRoundPlus size={18}/> Invite students</div>
+            <p>Share this code or copy the link to add students.</p>
+            <div className="invite-code"><code>{code}</code><button onClick={invite}>{copied ? <Check size={15}/> : <Copy size={15}/>} {copied ? 'Copied' : 'Copy link'}</button></div>
+          </div>}
           <div className="panel-tabs"><button className={panel === 'chat' ? 'selected' : ''} onClick={() => setPanel('chat')}><MessageSquare size={16}/> Chat</button><button className={panel === 'people' ? 'selected' : ''} onClick={() => setPanel('people')}><Users size={16}/> People {m.participants.length + 1}</button></div>
           {panel === 'chat' ? <><div className="chat-log">{m.messages.length ? m.messages.map(msg => <div className="chat-message" key={msg.id}><b>{msg.name}</b><p>{msg.body}</p></div>) : <div className="empty-chat"><MessageSquare size={24}/><p>No messages yet</p></div>}<div ref={messageEnd}/></div>
             <form className="chat-form" onSubmit={sendChat}><input value={chat} onChange={e => setChat(e.target.value)} placeholder="Type a message…" maxLength={2000}/><button aria-label="Send message"><Send size={17}/></button></form></> :
-            <div className="people-list">{[{ id: m.selfId, name: me, mic: m.mic }, ...m.participants].map((p,i) => <div className="person" key={p.id}><span className="mini-avatar">{initials(p.name)}</span><b>{p.name}{i === 0 ? ' (you)' : ''}</b>{p.mic ? <Mic size={15}/> : <MicOff size={15}/>}</div>)}</div>}
+            <div className="people-list">{[{ id: m.selfId, name: me, mic: m.mic, host: m.isHost }, ...m.participants].map((p,i) => <div className="person" key={p.id}><span className="mini-avatar">{initials(p.name)}</span><b>{p.name}{i === 0 ? ' (you)' : ''}</b>{p.host && <span className="host-tag">Host</span>}{p.mic ? <Mic size={15}/> : <MicOff size={15}/>}</div>)}</div>}
         </aside>
       </div>
     </main>}

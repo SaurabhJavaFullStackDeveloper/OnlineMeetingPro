@@ -44,6 +44,9 @@ h1{font-size:clamp(34px,4vw,48px);line-height:1.14;letter-spacing:-2.3px;font-we
 .device-btn b{font-weight:700;color:#26314a}.device-btn.enabled{background:#eeebff;border-color:#cfc6ff;color:#5948d1}
 .device-hint{display:flex;gap:6px;align-items:center;font-size:12px;color:#707a90;white-space:nowrap}
 .join-panel{padding:24px 25px 20px}
+.mode-tabs{display:flex;gap:4px;padding:4px;background:#f1f0f8;border-radius:10px;margin-bottom:15px}
+.mode-tabs button{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;border:0;border-radius:7px;background:transparent;color:#626b82;font-weight:700;font-size:13px;padding:8px}
+.mode-tabs button.selected{background:#fff;color:#5b49d1;box-shadow:0 1px 4px #27204519}
 .panel-icon,.essential-icon{display:grid;place-items:center;background:#ede9ff;color:#6250d5;border:1px solid #e1dbff;border-radius:11px;width:42px;height:42px}
 .join-panel h2{font-size:25px;letter-spacing:-1.1px;margin-top:12px;font-weight:800}
 .join-panel>p{font-size:14px;color:#667087;margin-top:3px}
@@ -82,6 +85,13 @@ input::placeholder{color:#8991a5}
 .control,.leave{border:1px solid #ffffff25;background:#30374f;color:#f5f4ff;border-radius:9px;display:flex;align-items:center;gap:7px;padding:10px 12px;font-size:13px;font-weight:600}
 .control.active{background:#6452dc}.leave{background:#be3651;border-color:#be3651}
 .room-panel{display:flex;flex-direction:column;min-height:420px;overflow:hidden}
+.invite-box{padding:15px;border-bottom:1px solid #e1e4ee;background:#f6f4ff}
+.invite-title{display:flex;align-items:center;gap:8px;color:#5442c4;font-weight:700;font-size:15px}
+.invite-box p{color:#626b82;font-size:13px;line-height:1.4;margin-top:5px}
+.invite-code{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:10px}
+.invite-code code{font-size:12px;overflow-wrap:anywhere;color:#3b4160}
+.invite-code button{border:1px solid #d5ccff;background:#fff;color:#5948ca;border-radius:7px;padding:7px;display:flex;align-items:center;gap:4px;font-size:12px;font-weight:700;white-space:nowrap}
+.host-tag{display:inline-block;background:#e8e1ff;color:#5744c5;font-size:10px;font-weight:700;border-radius:5px;padding:3px 6px}
 .panel-tabs{display:flex;border-bottom:1px solid #e1e4ee;padding:8px;gap:5px}
 .panel-tabs button{border:0;background:transparent;display:flex;align-items:center;gap:6px;border-radius:7px;padding:9px;color:#606a80;font-weight:700;font-size:13px}
 .panel-tabs .selected{background:#eeebff;color:#5d4bd1}
