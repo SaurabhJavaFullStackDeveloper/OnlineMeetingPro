@@ -45,7 +45,7 @@ export function attachSignaling(server, socketPath = '/signal') {
         let room = rooms.get(code);
         if (!room) { room = { members: new Map(), messages: [] }; rooms.set(code, room); }
         if (room.members.size >= 12) return send(socket, { type: 'error', message: 'This meeting has reached its 12 participant limit.' });
-        const m = { id: randomUUID(), room: code, socket, name, mic: !!msg.mic, camera: !!msg.camera, sharing: false, host: room.members.size === 0 };
+        const m = { id: randomUUID(), room: code, socket, name, mic: !!msg.mic, camera: !!msg.camera, sharing: !!msg.sharing, host: room.members.size === 0 };
         socket.member = m;
         send(socket, { type: 'joined', id: m.id, host: m.host, participants: [...room.members.values()].map(describe), messages: room.messages });
         room.members.set(m.id, m);

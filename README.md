@@ -51,6 +51,12 @@ The room supports up to 12 participants including the host. The first participan
 - Exchange room messages in the Chat tab. Recent messages remain available while the room exists.
 - Record a local composite of currently visible videos and available audio. A recording indicator is shown to participants. Stop recording or leave to download the file. Inform participants before recording.
 
+### Using audio and video
+
+The host and each student turn on their microphone and camera using the meeting controls. If the browser blocks incoming sound, select **Enable audio** on the participant tile. Check the browser and operating system device permissions if capture fails. Screen sharing uses the browser's screen picker and replaces the presenter's camera video until sharing stops.
+
+For participants on different networks, a TURN relay may be needed. The build accepts an optional `MEETING_ICE_SERVERS` JSON array of WebRTC ICE server entries, including the relay URL and its issued credentials. These values are included in the browser bundle. Redeploy after changing them.
+
 ## Architecture
 
 - `src/main.jsx` contains the responsive lobby and meeting interface.

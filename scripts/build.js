@@ -33,12 +33,19 @@ export async function buildApp(watch = false) {
     }));
   }};
   const signalUrl = process.env.MEETING_SIGNAL_URL || '';
+  const iceServers = process.env.MEETING_ICE_SERVERS
+    ? JSON.parse(process.env.MEETING_ICE_SERVERS)
+    : [{ urls: 'stun:stun.l.google.com:19302' }];
+  if (!Array.isArray(iceServers) || !iceServers.length || iceServers.some(server => !server?.urls)) {
+    throw new Error('MEETING_ICE_SERVERS must be a JSON array of ICE servers with urls.');
+  }
   if (signalUrl && !/^wss?:\/\//i.test(signalUrl)) {
     throw new Error('MEETING_SIGNAL_URL must be a ws:// or wss:// URL ending in /signal.');
   }
   const options = { absWorkingDir: process.cwd(), tsconfigRaw: {}, entryPoints: ['vertex-entry'], plugins: [files], bundle: true, outfile: 'dist/assets/app.js', format: 'esm', jsx: 'automatic', minify: !watch, sourcemap: watch, define: {
     'process.env.NODE_ENV': JSON.stringify(watch ? 'development' : 'production'),
     '__SIGNAL_URL__': JSON.stringify(signalUrl),
+    '__ICE_SERVERS__': JSON.stringify(iceServers),
     '__VERCEL_HOSTED__': JSON.stringify(process.env.VERCEL === '1')
   }, logLevel: 'info' };
   if (watch) { const ctx = await context(options); await ctx.rebuild(); await ctx.watch(); return ctx; }

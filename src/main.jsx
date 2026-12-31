@@ -38,13 +38,21 @@ function VideoView({ stream, muted = false, className = '' }) {
 }
 function RemoteAudio({ stream }) {
   const ref = useRef(null);
+  const [blocked, setBlocked] = useState(false);
   useEffect(() => {
     const audio = ref.current;
     if (!audio) return;
-    audio.srcObject = stream || null;
-    audio.play().catch(() => {});
+    let active = true;
+    const tracks = stream?.getAudioTracks() || [];
+    audio.srcObject = tracks.length ? new MediaStream(tracks) : null;
+    if (tracks.length) audio.play().then(() => { if (active) setBlocked(false); })
+      .catch(() => { if (active) setBlocked(true); });
+    return () => { active = false; audio.srcObject = null; };
   }, [stream]);
-  return <audio ref={ref} autoPlay/>;
+  function enableAudio() {
+    ref.current?.play().then(() => setBlocked(false)).catch(() => setBlocked(true));
+  }
+  return <><audio ref={ref} autoPlay/>{blocked && <button className="enable-audio" onClick={enableAudio}>Enable audio</button>}</>;
 }
 const newCode = () => 'vertex-' + Math.random().toString(36).slice(2, 8);
 const initials = name => name.trim().split(/\s+/).slice(0, 2).map(s => s[0]?.toUpperCase()).join('') || 'G';
@@ -169,7 +177,7 @@ function App() {
             {[{ id: m.selfId, name: me, mic: m.mic, camera: m.camera, sharing: !!m.screen, recording, host: m.isHost }, ...m.participants].map((p,i) => {
               const local = i === 0;
               const stream = local ? m.screen || m.stream : m.remoteStreams[p.id];
-              return <div className="participant-tile" key={p.id}>
+              return <div className={'participant-tile ' + (p.sharing ? 'screen-tile' : '')} key={p.id}>
                 {(p.camera || p.sharing) && stream ? <VideoView stream={stream} muted/> : <div className="avatar">{initials(p.name)}</div>}
                 {!local && stream && <RemoteAudio stream={stream}/>}
                 <div className="tile-label">{p.name}{local ? ' (you)' : ''} {p.host && <span className="host-tag">Host</span>} {p.mic ? <Mic size={14}/> : <MicOff size={14}/>}</div>
@@ -178,9 +186,9 @@ function App() {
             })}
           </div>
           <div className="meeting-controls">
-            <button className="control" onClick={() => m.toggle('mic')}>{m.mic ? <Mic size={19}/> : <MicOff size={19}/>}<span>Mic</span></button>
-            <button className="control" onClick={() => m.toggle('camera')}>{m.camera ? <Video size={19}/> : <VideoOff size={19}/>}<span>Camera</span></button>
-            <button className={'control ' + (m.screen ? 'active' : '')} onClick={m.share}><MonitorUp size={19}/><span>Share</span></button>
+            <button className={'control ' + (m.mic ? 'active' : '')} aria-pressed={m.mic} onClick={() => m.toggle('mic')}>{m.mic ? <Mic size={19}/> : <MicOff size={19}/>}<span>Mic {m.mic ? 'on' : 'off'}</span></button>
+            <button className={'control ' + (m.camera ? 'active' : '')} aria-pressed={m.camera} onClick={() => m.toggle('camera')}>{m.camera ? <Video size={19}/> : <VideoOff size={19}/>}<span>Camera {m.camera ? 'on' : 'off'}</span></button>
+            <button className={'control ' + (m.screen ? 'active' : '')} onClick={m.share}><MonitorUp size={19}/><span>{m.screen ? 'Stop sharing' : 'Share screen'}</span></button>
             <button className={'control ' + (recording ? 'active' : '')} onClick={record}>{recording ? <Square size={18}/> : <Circle size={18}/>}<span>{recording ? 'Stop' : 'Record'}</span></button>
             <button className="leave" onClick={leave}><LogOut size={18}/> Leave</button>
           </div>

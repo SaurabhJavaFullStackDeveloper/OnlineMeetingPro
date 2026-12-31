@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createMediaPeer } from './peerMedia';
 
-const iceServers = [{ urls: 'stun:stun.l.google.com:19302' }];
+const iceServers = __ICE_SERVERS__;
 const stopStream = stream => stream?.getTracks().forEach(track => track.stop());
 
 export function useMeeting() {
@@ -27,19 +28,12 @@ export function useMeeting() {
     if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify(data));
   }, []);
 
+  const getTrack = useCallback(kind => kind === 'video' && display.current
+    ? display.current.getVideoTracks()[0]
+    : media.current?.getTracks().find(t => t.kind === kind && t.readyState === 'live'), []);
   const updateMedia = useCallback(async () => {
-    for (const { pc } of peers.current.values()) {
-      for (const kind of ['audio', 'video']) {
-        const track = kind === 'video' && display.current
-          ? display.current.getVideoTracks()[0] : media.current?.getTracks().find(t => t.kind === kind);
-        const sender = pc.getSenders().find(s => s.track?.kind === kind || s._kind === kind);
-        if (sender) await sender.replaceTrack(track || null).catch(() => {});
-        else if (track) {
-          const added = pc.addTrack(track, kind === 'video' && display.current ? display.current : media.current);
-          added._kind = kind;
-        }
-      }
-    }
+    try { await Promise.all([...peers.current.values()].map(peer => peer.syncTracks())); }
+    catch (error) { setError('Could not update meeting media: ' + error.message); }
   }, []);
   const toggle = useCallback(async kind => {
     setError('');
@@ -51,7 +45,12 @@ export function useMeeting() {
         if (!media.current) media.current = new MediaStream();
         acquired.getTracks().forEach(t => media.current.addTrack(t));
         setStream(new MediaStream(media.current.getTracks()));
-      } catch (e) { setError(e.message || 'Could not access your device.'); return; }
+      } catch (e) {
+        setError(e.name === 'NotAllowedError'
+          ? 'Device access was denied. Allow microphone or camera access in your browser and try again.'
+          : e.message || 'Could not access your device.');
+        return;
+      }
     }
     const trackKind = kind === 'mic' ? 'audio' : 'video';
     media.current?.getTracks().filter(t => t.kind === trackKind).forEach(t => { t.enabled = enabled; });
@@ -71,6 +70,7 @@ export function useMeeting() {
   const share = useCallback(async () => {
     if (display.current) return stopSharing();
     try {
+      if (!navigator.mediaDevices?.getDisplayMedia) throw new Error('Screen sharing is unavailable in this browser.');
       const capture = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
       display.current = capture;
       setScreen(capture);
@@ -80,36 +80,21 @@ export function useMeeting() {
     } catch (e) { setError(e.message || 'Screen sharing was cancelled.'); }
   }, [send, stopSharing, updateMedia]);
 
-  const createPeer = useCallback(remoteId => {
+  const createPeer = useCallback((remoteId, initiator = false) => {
     if (peers.current.has(remoteId)) return peers.current.get(remoteId);
-    const pc = new RTCPeerConnection({ iceServers });
-    const entry = { pc, makingOffer: false, ignoreOffer: false, pending: [], polite: id.current.localeCompare(remoteId) > 0 };
+    const entry = createMediaPeer({
+      initiator, getTrack, iceServers,
+      sendSignal: data => send({ type: 'signal', to: remoteId, data }),
+      onStream: stream => setRemoteStreams(prev => ({ ...prev, [remoteId]: stream })),
+      onError: setError
+    });
     peers.current.set(remoteId, entry);
-    const outgoing = display.current || media.current;
-    const tracks = [...(media.current?.getAudioTracks() || []), ...(outgoing?.getVideoTracks() || [])];
-    for (const track of tracks) {
-      const sender = pc.addTrack(track, track.kind === 'video' && display.current ? display.current : media.current);
-      sender._kind = track.kind;
-    }
-    pc.onicecandidate = e => { if (e.candidate) send({ type: 'signal', to: remoteId, data: { candidate: e.candidate } }); };
-    pc.onnegotiationneeded = async () => {
-      try {
-        entry.makingOffer = true;
-        await pc.setLocalDescription();
-        send({ type: 'signal', to: remoteId, data: { description: pc.localDescription } });
-      } catch (e) { if (pc.signalingState !== 'closed') setError('A peer connection could not be negotiated.'); }
-      finally { entry.makingOffer = false; }
-    };
-    pc.ontrack = e => {
-      if (!entry.remote) entry.remote = new MediaStream();
-      if (!entry.remote.getTracks().some(t => t.id === e.track.id)) entry.remote.addTrack(e.track);
-      setRemoteStreams(prev => ({ ...prev, [remoteId]: entry.remote }));
-    };
+    if (initiator) void entry.start();
     return entry;
-  }, [send]);
+  }, [send, getTrack]);
 
   const closePeers = useCallback(() => {
-    for (const { pc } of peers.current.values()) pc.close();
+    for (const peer of peers.current.values()) peer.close();
     peers.current.clear();
     setRemoteStreams({});
   }, []);
@@ -130,7 +115,7 @@ export function useMeeting() {
     const ws = new WebSocket(__SIGNAL_URL__ || `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}${endpoint}`);
     let joined = false;
     socket.current = ws;
-    ws.onopen = () => send({ type: 'join', room, name, ...flags.current });
+    ws.onopen = () => send({ type: 'join', room, name, ...flags.current, sharing: !!display.current });
     ws.onmessage = async event => {
       let msg;
       try { msg = JSON.parse(event.data); } catch { return; }
@@ -140,35 +125,18 @@ export function useMeeting() {
         for (const p of msg.participants) createPeer(p.id);
       } else if (msg.type === 'peer') {
         setParticipants(prev => [...prev.filter(p => p.id !== msg.participant.id), msg.participant]);
-        createPeer(msg.participant.id);
+        createPeer(msg.participant.id, true);
       } else if (msg.type === 'state') {
         if (msg.participant.id === id.current) setIsHost(!!msg.participant.host);
         setParticipants(prev => prev.map(p => p.id === msg.participant.id ? msg.participant : p));
       } else if (msg.type === 'left') {
-        peers.current.get(msg.id)?.pc.close(); peers.current.delete(msg.id);
+        peers.current.get(msg.id)?.close(); peers.current.delete(msg.id);
         setParticipants(prev => prev.filter(p => p.id !== msg.id));
         setRemoteStreams(prev => { const next = { ...prev }; delete next[msg.id]; return next; });
       } else if (msg.type === 'chat') setMessages(prev => [...prev, msg.message]);
       else if (msg.type === 'signal') {
         const entry = createPeer(msg.from);
-        const { pc } = entry;
-        const { description, candidate } = msg.data;
-        try {
-          if (description) {
-            const collision = description.type === 'offer' && (entry.makingOffer || pc.signalingState !== 'stable');
-            entry.ignoreOffer = !entry.polite && collision;
-            if (entry.ignoreOffer) return;
-            await pc.setRemoteDescription(description);
-            for (const c of entry.pending.splice(0)) await pc.addIceCandidate(c).catch(() => {});
-            if (description.type === 'offer') {
-              await pc.setLocalDescription();
-              send({ type: 'signal', to: msg.from, data: { description: pc.localDescription } });
-            }
-          } else if (candidate && !entry.ignoreOffer) {
-            if (pc.remoteDescription) await pc.addIceCandidate(candidate);
-            else entry.pending.push(candidate);
-          }
-        } catch { if (!entry.ignoreOffer && pc.signalingState !== 'closed') setError('A participant connection needs to be re-established.'); }
+        await entry.receive(msg.data);
       } else if (msg.type === 'error') { setError(msg.message); leave(); }
     };
     ws.onclose = () => {
@@ -188,7 +156,7 @@ export function useMeeting() {
   useEffect(() => () => {
     clearTimeout(reconnectTimer.current);
     socket.current?.close(); stopStream(media.current); stopStream(display.current);
-    for (const { pc } of peers.current.values()) pc.close();
+    for (const peer of peers.current.values()) peer.close();
   }, []);
   return { stream, screen, mic, camera, phase, selfId, isHost, participants, remoteStreams, messages, error, setError,
     toggle, share, join, leave, send };
