@@ -52,3 +52,15 @@ test('participants exchange room messages and leave', async t => {
   const health = await fetch(`http://127.0.0.1:${port}/health`).then(r => r.json());
   assert.equal(health.status, 'ok');
 });
+
+test('Vercel WebSocket entry point accepts room joins', async t => {
+  const { default: server } = await import('../api/signal.js');
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const socket = new WebSocket(`ws://127.0.0.1:${server.address().port}/api/signal`);
+  t.after(() => { socket.terminate(); server.close(); });
+  const receive = inbox(socket);
+  await once(socket, 'open');
+  socket.send(JSON.stringify({ type: 'join', room: 'vercel-test', name: 'Student' }));
+  assert.ok((await receive('joined')).id);
+});

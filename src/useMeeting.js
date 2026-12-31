@@ -20,6 +20,8 @@ export function useMeeting() {
   const display = useRef(null);
   const id = useRef('');
   const flags = useRef({ mic: false, camera: false });
+  const reconnectTimer = useRef(null);
+  const joinAgain = useRef(null);
   const send = useCallback(data => {
     if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify(data));
   }, []);
@@ -111,6 +113,7 @@ export function useMeeting() {
     setRemoteStreams({});
   }, []);
   const leave = useCallback(() => {
+    clearTimeout(reconnectTimer.current);
     send({ type: 'leave' });
     const ws = socket.current;
     socket.current = null;
@@ -121,18 +124,17 @@ export function useMeeting() {
   }, [closePeers, send]);
 
   const join = useCallback((room, name) => {
-    if (__VERCEL_HOSTED__ && !__SIGNAL_URL__) {
-      setError('Meeting server is not configured. Set MEETING_SIGNAL_URL in the Vercel project and redeploy.');
-      return;
-    }
     setError(''); setPhase('connecting');
-    const ws = new WebSocket(__SIGNAL_URL__ || `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/signal`);
+    const endpoint = __VERCEL_HOSTED__ ? '/api/signal' : '/signal';
+    const ws = new WebSocket(__SIGNAL_URL__ || `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}${endpoint}`);
+    let joined = false;
     socket.current = ws;
     ws.onopen = () => send({ type: 'join', room, name, ...flags.current });
     ws.onmessage = async event => {
       let msg;
       try { msg = JSON.parse(event.data); } catch { return; }
       if (msg.type === 'joined') {
+        joined = true;
         id.current = msg.id; setSelfId(msg.id); setParticipants(msg.participants); setMessages(msg.messages); setPhase('meeting');
         for (const p of msg.participants) createPeer(p.id);
       } else if (msg.type === 'peer') {
@@ -170,12 +172,19 @@ export function useMeeting() {
     ws.onclose = () => {
       if (socket.current !== ws) return;
       socket.current = null; closePeers(); setPhase('lobby'); setParticipants([]);
-      setError('Meeting connection lost. Please join again.');
+      id.current = ''; setSelfId('');
+      if (joined) {
+        setPhase('connecting');
+        setError('Meeting connection lost. Reconnecting…');
+        reconnectTimer.current = setTimeout(() => joinAgain.current?.(room, name), 1500);
+      } else setError('Could not connect to the meeting server. Please try again.');
     };
     ws.onerror = () => {};
   }, [send, createPeer, leave, closePeers]);
+  joinAgain.current = join;
 
   useEffect(() => () => {
+    clearTimeout(reconnectTimer.current);
     socket.current?.close(); stopStream(media.current); stopStream(display.current);
     for (const { pc } of peers.current.values()) pc.close();
   }, []);

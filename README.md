@@ -24,15 +24,15 @@ npm start
 
 The Node server serves the built application and WebSocket endpoint on the same origin. The `/health` endpoint reports process availability and the number of active rooms.
 
-## Deploy the frontend on Vercel
+## Deploy on Vercel
 
 The root `vercel.json` sets the output directory to `dist`. Import this repository into Vercel with the Other framework preset and deploy using `npm run build`.
 
-The signaling server needs a persistent Node.js process because room membership and connections live in memory. Deploy `npm start` to a Node web service first. The included `render.yaml` provides a Render web service definition for this purpose. Its health endpoint is `/health`.
+The app defaults to the same-origin `/api/signal` WebSocket function on Vercel. Fluid compute is enabled in `vercel.json`. No `MEETING_SIGNAL_URL` is required for this mode.
 
-In the Vercel project settings, add the build environment variable `MEETING_SIGNAL_URL` with the public WebSocket URL of that service, for example `wss://vertex-meet-signaling.onrender.com/signal`. Redeploy after setting the variable. Use the actual service hostname shown by your hosting provider.
+Vercel may run connections on different function instances. Rooms are held in memory per instance, so participants on different instances cannot see each other. Connections also close at the function duration limit. The client attempts to rejoin after a disconnect. For reliable multi-user rooms, use a shared signaling service.
 
-Vercel serves the frontend. The Node service handles room signaling and chat. Local development continues to use the same-origin `/signal` endpoint.
+One option is to deploy `npm start` to a persistent Node web service. The included `render.yaml` provides a Render web service definition with health endpoint `/health`. Set the Vercel build environment variable `MEETING_SIGNAL_URL` to that service's actual public WebSocket URL, such as `wss://vertex-meet-signaling.onrender.com/signal`, and redeploy to use it. Local development continues to use `/signal`.
 
 ## Meeting features
 
